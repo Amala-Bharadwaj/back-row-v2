@@ -36,8 +36,15 @@ export function requiredFontSize(distance: number, pageHeight: number, screen: n
   return (heightForAngle(arcmin, distance) / screen) * pageHeight;
 }
 
-export function classify(arcmin: number): Legibility {
-  if (arcmin >= READABLE_ARCMIN) return "readable";
-  if (arcmin >= MARGINAL_ARCMIN) return "marginal";
+export function classify(arcmin: number, mar = 1): Legibility {
+  if (arcmin >= READABLE_ARCMIN * mar) return "readable";
+  if (arcmin >= MARGINAL_ARCMIN * mar) return "marginal";
   return "unreadable";
+}
+
+export function parseAcuity(text: string): number | null {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(text);
+  if (!match) return null;
+  const [test, letter] = [Number(match[1]), Number(match[2])];
+  return test > 0 && letter > 0 ? letter / test : null;
 }

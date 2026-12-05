@@ -5,8 +5,8 @@ import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask, type PDF
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { DEFAULT_AMBIENT, MIN_CONTRAST, washOut } from "./contrast";
 import { type Slide, type TextRun, readDeck } from "./deck";
-import { READABLE_ARCMIN, type Room, heightForAngle, rowDistances, screenHeight } from "./geometry";
-import { type Row, type SlideReport, rows, slideReport, worstRows } from "./report";
+import { READABLE_ARCMIN, type Room, heightForAngle, parseAcuity, rowDistances, screenHeight } from "./geometry";
+import { type Row, type SlideReport, rows, seatFit, sizeFor, slideReport, worstRows } from "./report";
 import { PRESETS } from "./rooms";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -26,12 +26,15 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const state = {
   task: null as PDFDocumentLoadingTask | null,
   doc: null as PDFDocumentProxy | null,
+  name: "",
   slides: [] as Slide[],
   current: 0,
   room: { ...PRESETS[1] } as Room,
   ambient: DEFAULT_AMBIENT,
   worst: false,
   seat: null as number | null,
+  acuity: "20/20",
+  mar: 1,
 };
 
 const roomSelect = $<HTMLSelectElement>("room");
@@ -110,7 +113,7 @@ async function loadDeck(data: ArrayBuffer, name: string): Promise<void> {
     walkTween?.kill();
     walker.position = 0;
     shownKey = "";
-    Object.assign(state, { task, doc, slides, current: 0, seat: null });
+    Object.assign(state, { task, doc, name, slides, current: 0, seat: null });
     status.textContent = `${name} has ${slides.length} slide${slides.length === 1 ? "" : "s"}.`;
     await renderThumbs();
     render(true);
@@ -184,7 +187,7 @@ function blurAt(position: number): number {
   const distance = firstRow + Math.max(0, position - 1) * rowSpacing;
   const screen = screenHeight(state.room, slide.width, slide.height);
   const cssHeight = ($("stage").clientWidth * slide.height) / slide.width;
-  const sigma = (BLUR_PER_CHARACTER * heightForAngle(READABLE_ARCMIN, distance) * cssHeight) / screen;
+  const sigma = (BLUR_PER_CHARACTER * heightForAngle(READABLE_ARCMIN * state.mar, distance) * cssHeight) / screen;
   return position < 1 ? position * sigma : sigma;
 }
 
@@ -219,9 +222,8 @@ function syncSeat(position: number): void {
     return;
   }
   const distance = rowDistances(state.room)[seat];
-  const screen = screenHeight(state.room, slide.width, slide.height);
-  const shares = rows(slide, state.room)[seat].shares;
-  const needed = Math.ceil((heightForAngle(READABLE_ARCMIN, distance) / screen) * slide.height);
+  const shares = rows(slide, state.room, state.mar)[seat].shares;
+  const needed = Math.ceil(sizeFor(slide, state.room, distance, state.mar));
   seatInput.setAttribute("aria-valuetext", `Row ${seat + 1}, ${metres(distance)} from the screen`);
   title.textContent = `Slide ${slide.number} from row ${seat + 1}, ${metres(distance)} away`;
   canvas.setAttribute("aria-label", `Slide ${slide.number} blurred and washed out as seen from row ${seat + 1}`);
@@ -309,7 +311,8 @@ function renderRows(reveal = false): void {
   const list = $("rows");
   list.replaceChildren();
   if (!slide) return;
-  const data: Row[] = state.worst ? worstRows(state.slides, state.room) : rows(slide, state.room);
+  const data: Row[] = state.worst ? worstRows(state.slides, state.room, state.mar) : rows(slide, state.room, state.mar);
+  const fit = seatFit(state.slides, state.room, state.mar).row;
   const scope = state.worst ? "the worst slide" : "this slide";
   for (const row of data) {
     const button = el("button", "row");
@@ -343,6 +346,12 @@ function renderRows(reveal = false): void {
     button.addEventListener("click", () => void walkTo(state.seat === row.number - 1 ? null : row.number - 1));
     const item = el("li");
     item.append(button);
+    if (row.number === Math.max(1, fit) && fit < data.length) {
+      const cutoff = el("span", "cutoff", fit ? `Every slide readable at ${state.acuity} up to here` : `No row reads every slide at ${state.acuity}`);
+      cutoff.setAttribute("aria-hidden", "true");
+      if (fit) item.append(cutoff);
+      else item.prepend(cutoff);
+    }
     list.append(item);
   }
   if (reveal && !reducedMotion.matches) {
@@ -422,8 +431,75 @@ function renderRoomSummary(): void {
   $("room-summary").textContent = `A ${metres(r.screenWidth)} screen, with rows from ${metres(r.firstRow)} to ${metres(backDistance())} away.`;
 }
 
+function renderFinder(): void {
+  const fit = seatFit(state.slides, state.room, state.mar);
+  const result = $("finder-result");
+  const sit = $<HTMLButtonElement>("sit");
+  sit.hidden = fit.row === 0;
+  if (fit.row) {
+    const distance = rowDistances(state.room)[fit.row - 1];
+    result.textContent = fit.row === state.room.rows
+      ? `With ${state.acuity} vision, every slide is readable from every row, including the back row at ${metres(distance)}.`
+      : `With ${state.acuity} vision, every slide is readable from row ${fit.row} or closer, ${metres(distance)} from the screen.`;
+    sit.textContent = `Sit in row ${fit.row}`;
+  } else {
+    const failing = fit.reach.filter(({ lastRow }) => lastRow === 0).length;
+    result.textContent = `With ${state.acuity} vision, no seat in this room shows every slide clearly. ${failing} of ${state.slides.length} slides have text that is too small even from row 1.`;
+  }
+}
+
+function renderNote(): void {
+  const fit = seatFit(state.slides, state.room, state.mar);
+  const room = state.room;
+  const preset = PRESETS.find((p) => p.id === roomSelect.value);
+  const seatRow = Math.max(1, fit.row);
+  const seatDistance = rowDistances(room)[seatRow - 1];
+  const note = $("note");
+  const table = el("table");
+  const head = el("tr");
+  for (const label of ["Slide", "Readable up to", "Smallest text", `Needed from row ${seatRow}`]) head.append(el("th", "", label));
+  table.append(el("thead"), el("tbody"));
+  table.tHead!.append(head);
+  for (const { slide, lastRow } of fit.reach) {
+    const line = el("tr");
+    const smallest = Math.min(...slide.runs.map((run) => run.fontSize));
+    const needed = sizeFor(slide, room, seatDistance, state.mar);
+    line.append(
+      el("td", "", `${slide.number}. ${slideTitle(slide)}`),
+      el("td", "", lastRow === room.rows ? "Every row" : lastRow ? `Row ${lastRow}` : "No row"),
+      el("td", "", pt(smallest)),
+      el("td", "", smallest >= needed ? "Readable" : `${Math.ceil(needed)} pt`),
+    );
+    table.tBodies[0].append(line);
+  }
+  note.replaceChildren(
+    el("h1", "", "Seating note"),
+    el("p", "", `Prepared with Back Row on ${new Date().toLocaleDateString(undefined, { dateStyle: "long" })} for ${state.name}.`),
+    el("p", "", `Student's visual acuity: ${state.acuity}.`),
+    el(
+      "p",
+      "",
+      `Room: ${preset ? preset.label : "custom room"}. The screen is ${metres(room.screenWidth)} wide and the rows run from ${metres(room.firstRow)} to ${metres(backDistance())} from it.`,
+    ),
+    el(
+      "p",
+      "recommendation",
+      fit.row
+        ? `Recommended seat: row ${fit.row} or closer, ${metres(seatDistance)} from the screen. From there the student can read all of the text on every slide.`
+        : "No seat in this room lets the student read every slide. The slides marked below need larger text, or a large-print copy.",
+    ),
+    table,
+    el(
+      "p",
+      "small",
+      `Back Row counts text as readable when it covers at least 16 arcminutes for a viewer with 20/20 vision, and scales that by the student's acuity, so ${Number((16 * state.mar).toFixed(1))} arcminutes at ${state.acuity}. This is a model of the room, not a vision assessment.`,
+    ),
+  );
+}
+
 function render(reveal = false): void {
   renderRoomSummary();
+  renderFinder();
   updateThumbs();
   renderRows(reveal);
   renderFixes();
@@ -500,6 +576,44 @@ $<HTMLInputElement>("file").addEventListener("change", async (event) => {
 });
 
 $("exit-seat").addEventListener("click", () => void walkTo(null));
+
+const acuitySelect = $<HTMLSelectElement>("acuity");
+const acuityCustom = $<HTMLInputElement>("acuity-custom");
+
+function setAcuity(text: string): void {
+  const mar = parseAcuity(text);
+  acuityCustom.setAttribute("aria-invalid", String(mar === null));
+  if (mar === null) {
+    $("finder-result").textContent = "Enter the acuity as a fraction, such as 20/60 or 6/18.";
+    return;
+  }
+  Object.assign(state, { acuity: text.replace(/\s/g, ""), mar });
+  render(true);
+}
+
+acuitySelect.addEventListener("change", () => {
+  const custom = acuitySelect.value === "custom";
+  acuityCustom.hidden = !custom;
+  if (custom) {
+    acuityCustom.focus();
+    if (acuityCustom.value) setAcuity(acuityCustom.value);
+  } else setAcuity(acuitySelect.value);
+});
+
+acuityCustom.addEventListener("input", () => setAcuity(acuityCustom.value));
+
+$("sit").addEventListener("click", () => {
+  const row = seatFit(state.slides, state.room, state.mar).row;
+  if (row) {
+    void walkTo(row - 1);
+    $("viewer").scrollIntoView({ block: "nearest", behavior: reducedMotion.matches ? "auto" : "smooth" });
+  }
+});
+
+$("print-note").addEventListener("click", () => {
+  renderNote();
+  window.print();
+});
 
 seatInput.addEventListener("input", () => {
   const position = seatInput.valueAsNumber;

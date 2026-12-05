@@ -95,6 +95,25 @@
               <label><input type="radio" name="mode" value="worst" /><span>Worst slide</span></label>
             </div>
           </div>
+          <div class="finder">
+            <div class="finder-input">
+              <label class="field-label" for="acuity">Viewer's eyesight</label>
+              <select id="acuity">
+                <option value="20/20">Typical, 20/20</option>
+                <option value="20/40">20/40</option>
+                <option value="20/70">20/70, low vision</option>
+                <option value="20/100">20/100</option>
+                <option value="20/200">20/200</option>
+                <option value="custom">Other acuity</option>
+              </select>
+              <input type="text" id="acuity-custom" placeholder="20/60 or 6/18" autocomplete="off" aria-label="Visual acuity as a fraction, such as 20/60 or 6/18" hidden />
+            </div>
+            <p class="finder-result" id="finder-result" role="status"></p>
+            <div class="finder-actions">
+              <button type="button" class="button" id="sit">Sit there</button>
+              <button type="button" class="button" id="print-note">Print seating note</button>
+            </div>
+          </div>
           <div class="auditorium">
             <div class="screen" aria-hidden="true"></div>
             <p class="screen-label" aria-hidden="true">Screen</p>
@@ -138,6 +157,8 @@
       </details>
       <p class="hint">Use <kbd>←</kbd> and <kbd>→</kbd> to change slide, and <kbd>Esc</kbd> to leave the seat view.</p>
     </footer>
+
+    <section class="note" id="note" aria-hidden="true"></section>
 
     <div id="announce" class="visually-hidden" aria-live="polite"></div>
     <script type="module" src="/src/main.ts"></script>

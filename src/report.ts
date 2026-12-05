@@ -1,6 +1,15 @@
 import { MIN_CONTRAST, contrastRatio } from "./contrast";
 import type { Slide, TextRun } from "./deck";
-import { type Legibility, type Room, classify, requiredFontSize, rowDistances, screenHeight, textAngle } from "./geometry";
+import {
+  type Legibility,
+  READABLE_ARCMIN,
+  type Room,
+  classify,
+  requiredFontSize,
+  rowDistances,
+  screenHeight,
+  textAngle,
+} from "./geometry";
 
 export type Shares = Record<Legibility, number>;
 
@@ -17,12 +26,22 @@ export interface SlideReport {
   lowContrast: { run: TextRun; ratio: number }[];
 }
 
-export function rowShares(slide: Slide, room: Room, distance: number): Shares | null {
+export interface SlideReach {
+  slide: Slide;
+  lastRow: number;
+}
+
+export interface SeatFit {
+  row: number;
+  reach: SlideReach[];
+}
+
+export function rowShares(slide: Slide, room: Room, distance: number, mar = 1): Shares | null {
   const screen = screenHeight(room, slide.width, slide.height);
   const shares: Shares = { readable: 0, marginal: 0, unreadable: 0 };
   let total = 0;
   for (const run of slide.runs) {
-    shares[classify(textAngle(run.fontSize, slide.height, screen, distance))] += run.chars;
+    shares[classify(textAngle(run.fontSize, slide.height, screen, distance), mar)] += run.chars;
     total += run.chars;
   }
   if (total === 0) return null;
@@ -30,15 +49,15 @@ export function rowShares(slide: Slide, room: Room, distance: number): Shares | 
   return shares;
 }
 
-export function rows(slide: Slide, room: Room): Row[] {
-  return rowDistances(room).map((distance, i) => ({ number: i + 1, distance, shares: rowShares(slide, room, distance) }));
+export function rows(slide: Slide, room: Room, mar = 1): Row[] {
+  return rowDistances(room).map((distance, i) => ({ number: i + 1, distance, shares: rowShares(slide, room, distance, mar) }));
 }
 
-export function worstRows(slides: Slide[], room: Room): Row[] {
+export function worstRows(slides: Slide[], room: Room, mar = 1): Row[] {
   return rowDistances(room).map((distance, i) => {
     let worst: Shares | null = null;
     for (const slide of slides) {
-      const shares = rowShares(slide, room, distance);
+      const shares = rowShares(slide, room, distance, mar);
       if (shares && (!worst || shares.readable < worst.readable)) worst = shares;
     }
     return { number: i + 1, distance, shares: worst };
@@ -57,4 +76,15 @@ export function slideReport(slide: Slide, room: Room, ambient: number): SlideRep
       .map((run) => ({ run, ratio: contrastRatio(run.textLuminance, run.backgroundLuminance, ambient) }))
       .filter(({ ratio }) => ratio < MIN_CONTRAST),
   };
+}
+
+export function seatFit(slides: Slide[], room: Room, mar: number): SeatFit {
+  const reach = slides
+    .filter((slide) => slide.runs.length)
+    .map((slide) => ({ slide, lastRow: rows(slide, room, mar).filter((row) => row.shares?.readable === 1).length }));
+  return { row: Math.min(room.rows, ...reach.map(({ lastRow }) => lastRow)), reach };
+}
+
+export function sizeFor(slide: Slide, room: Room, distance: number, mar: number): number {
+  return requiredFontSize(distance, slide.height, screenHeight(room, slide.width, slide.height), READABLE_ARCMIN * mar);
 }

@@ -614,6 +614,81 @@ h2 {
   outline-offset: 1px;
 }
 
+.finder {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0 0 1.25rem;
+  padding: 0 0 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.finder-input {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.finder-input input {
+  grid-column: 2;
+}
+
+input[type="text"] {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.7rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+
+input[type="text"]::placeholder {
+  color: var(--ink-3);
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--unreadable);
+}
+
+.finder-result {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.finder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.finder-actions .button {
+  min-height: 2.75rem;
+}
+
+.cutoff {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--screen);
+}
+
+.cutoff::before,
+.cutoff::after {
+  content: "";
+  flex: 1;
+  border-top: 2px dashed var(--screen);
+  opacity: 0.55;
+}
+
+.note {
+  display: none;
+}
+
 .auditorium {
   position: relative;
   isolation: isolate;
@@ -1036,5 +1111,69 @@ h2 {
   .link {
     transition: background-color 150ms ease-out, border-color 150ms ease-out, opacity 150ms ease-out,
       text-decoration-color 150ms ease-out;
+  }
+}
+
+@media print {
+  @page {
+    margin: 18mm;
+  }
+
+  :root {
+    color-scheme: light;
+    background: #fff;
+  }
+
+  body {
+    background: #fff;
+    color: #111;
+  }
+
+  body > :not(.note) {
+    display: none !important;
+  }
+
+  .note {
+    display: block;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  .note h1 {
+    font-size: 20pt;
+    margin-bottom: 8pt;
+  }
+
+  .note p {
+    margin: 0 0 6pt;
+    max-width: 70ch;
+  }
+
+  .note .recommendation {
+    margin: 10pt 0;
+    padding: 8pt 10pt;
+    font-size: 13pt;
+    font-weight: 700;
+    border: 1.5pt solid #111;
+    border-radius: 4pt;
+  }
+
+  .note table {
+    width: 100%;
+    margin: 10pt 0;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .note th,
+  .note td {
+    padding: 4pt 6pt;
+    text-align: left;
+    border-bottom: 0.75pt solid #999;
+  }
+
+  .note .small {
+    font-size: 9pt;
+    color: #444;
   }
 }
