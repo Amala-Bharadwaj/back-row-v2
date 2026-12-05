@@ -647,6 +647,10 @@ new ResizeObserver(() => {
   resizeTimer = window.setTimeout(() => void renderViewer(), 150);
 }).observe($("stage"));
 
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
+}
+
 void loadSample("lecture.pdf").then(() => {
   if (!reducedMotion.matches && state.seat === null) gsap.delayedCall(0.6, () => void walkTo(state.room.rows - 1, 2.4));
 });
