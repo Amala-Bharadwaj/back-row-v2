@@ -103,6 +103,8 @@ Custom rooms take the same four numbers.
 ## Credits
 
 - [pdf.js](https://mozilla.github.io/pdf.js/) (Mozilla, Apache 2.0) parses and renders the PDFs.
+- The hero crowd is adapted from the Crowd Canvas component by [Skiper UI](https://skiper-ui.com), drawn with [Open Peeps](https://www.openpeeps.com/) by Pablo Stanley (CC0).
+- Light rays, text effects, cards, sliders and film grain are adapted from [React Bits](https://reactbits.dev) (MIT).
 - Thresholds from ANSI/HFES 100-2007, Human Factors and Ergonomics Society.
 - Contrast formula from WCAG 2.2, W3C.
 
