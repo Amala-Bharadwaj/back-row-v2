@@ -14,6 +14,8 @@ export interface TextRun {
   fontSize: number;
   chars: number;
   box: Box;
+  origin: { x: number; y: number };
+  angle: number;
   textLuminance: number;
   backgroundLuminance: number;
 }
@@ -59,11 +61,14 @@ async function readSlide(doc: PDFDocumentProxy, page: PDFPageProxy): Promise<Sli
     const [x0, y0, x1, y1] = pixelBox(item, viewport.convertToViewportPoint.bind(viewport), width, height);
     if (x1 <= x0 || y1 <= y0) continue;
     const { text: textLuminance, background: backgroundLuminance } = sampleColours(lum, width, x0, y0, x1, y1);
+    const [ox, oy] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
     runs.push({
       text: item.str.trim(),
       fontSize,
       chars: item.str.replace(/\s/g, "").length,
       box: { x: x0 / width, y: y0 / height, w: (x1 - x0) / width, h: (y1 - y0) / height },
+      origin: { x: ox / width, y: oy / height },
+      angle: Math.atan2(item.transform[1], item.transform[0]),
       textLuminance,
       backgroundLuminance,
     });

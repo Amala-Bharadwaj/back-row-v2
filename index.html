@@ -51,6 +51,7 @@
             <label>Rows<input type="number" id="row-count" min="1" max="60" step="1" /></label>
           </fieldset>
           <p class="hint" id="room-summary"></p>
+          <p class="share"><button type="button" class="link" id="copy-link">Copy a link to this room</button> <span class="hint" id="copy-status" role="status"></span></p>
         </div>
 
         <div class="field">
@@ -71,11 +72,20 @@
         <section class="viewer" id="viewer" aria-labelledby="view-title" tabindex="-1">
           <div class="viewer-head">
             <h2 id="view-title">Slide</h2>
-            <button type="button" class="button" id="exit-seat" hidden>Back to full view <kbd>Esc</kbd></button>
+            <div class="viewer-actions">
+              <button type="button" class="button" id="exit-seat" hidden>Back to full view <kbd>Esc</kbd></button>
+              <button type="button" class="button fix-toggle" id="show-fix" aria-pressed="false">Show the fix</button>
+            </div>
           </div>
           <div class="stage" id="stage">
             <canvas id="slide" role="img"></canvas>
             <div class="marks" id="marks" aria-hidden="true"></div>
+            <div class="fix-layer" id="fix-layer" hidden>
+              <canvas id="fixed" role="img"></canvas>
+              <div class="marks" id="fix-marks" aria-hidden="true"></div>
+            </div>
+            <div class="wipe-line" aria-hidden="true"><span>Before</span><span>After</span></div>
+            <input type="range" class="wipe" id="wipe" min="0" max="100" step="1" value="50" aria-label="Compare the original slide, on the left, with the fix, on the right" />
           </div>
           <div class="walk">
             <label class="field-label" for="seat">Where you sit</label>
@@ -86,6 +96,7 @@
           <ul class="key" id="mark-key">
             <li><span class="swatch mark-small"></span>Too small for the back row</li>
             <li><span class="swatch mark-contrast"></span>Low contrast with room light</li>
+            <li class="fix-only"><span class="swatch mark-overflow"></span>Enlarged text that no longer fits</li>
           </ul>
         </section>
 
@@ -114,6 +125,7 @@
             <div class="finder-actions">
               <button type="button" class="button" id="sit">Sit there</button>
               <button type="button" class="button" id="print-note">Print seating note</button>
+              <button type="button" class="button" id="print-handout">Print large-print copy</button>
             </div>
           </div>
           <div class="auditorium">

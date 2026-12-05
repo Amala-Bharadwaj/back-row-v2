@@ -4,10 +4,11 @@ import { gsap } from "gsap";
 import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask, type PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { DEFAULT_AMBIENT, MIN_CONTRAST, washOut } from "./contrast";
-import { type Slide, type TextRun, readDeck } from "./deck";
+import { type Box, type Slide, type TextRun, readDeck } from "./deck";
 import { READABLE_ARCMIN, type Room, heightForAngle, parseAcuity, rowDistances, screenHeight } from "./geometry";
-import { type Row, type SlideReport, rows, seatFit, sizeFor, slideReport, worstRows } from "./report";
-import { PRESETS } from "./rooms";
+import { drawFix, fixSize, fixedSlide, lines } from "./fix";
+import { type Row, type SlideReport, handoutSize, rows, seatFit, sizeFor, slideReport, worstRows } from "./report";
+import { PRESETS, type Settings, fromQuery, toQuery } from "./rooms";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -35,7 +36,12 @@ const state = {
   seat: null as number | null,
   acuity: "20/20",
   mar: 1,
+  fix: false,
 };
+
+function shown(slide: Slide): Slide {
+  return state.fix ? fixedSlide(slide, slideReport(slide, state.room, state.ambient)) : slide;
+}
 
 const roomSelect = $<HTMLSelectElement>("room");
 const customInputs: [keyof Room, HTMLInputElement][] = [
@@ -178,6 +184,8 @@ let shownKey = "";
 let walkId = 0;
 let walkTween: gsap.core.Tween | null = null;
 const walker = { position: 0 };
+const wiper = { position: 50 };
+let overflow = 0;
 const seatInput = $<HTMLInputElement>("seat");
 
 function blurAt(position: number): number {
@@ -193,7 +201,9 @@ function blurAt(position: number): number {
 
 function showBlur(): void {
   const sigma = state.seat === null ? 0 : blurAt(walker.position);
-  $("slide").style.filter = sigma > 0 ? `blur(${sigma.toFixed(2)}px)` : "";
+  const filter = sigma > 0 ? `blur(${sigma.toFixed(2)}px)` : "";
+  $("slide").style.filter = filter;
+  $("fixed").style.filter = filter;
 }
 
 function syncSeat(position: number): void {
@@ -210,25 +220,36 @@ function syncSeat(position: number): void {
   $("exit-seat").hidden = state.seat === null;
   $("mark-key").hidden = state.seat !== null;
   $("stage").classList.toggle("seat", state.seat !== null);
+  const report = slideReport(slide, state.room, state.ambient);
+  const fixing = state.fix && problemRuns(report).size > 0;
 
   if (seat === null) {
     seatInput.setAttribute("aria-valuetext", "At your laptop, full view");
     title.textContent = `Slide ${slide.number} of ${state.slides.length}`;
-    const report = slideReport(slide, state.room, state.ambient);
     canvas.setAttribute("aria-label", `Slide ${slide.number}: ${slideTitle(slide)}`);
-    caption.textContent = report.tooSmall.length || report.lowContrast.length
-      ? `Outlined text needs attention for the back row of this room. Move your seat back to see it from there.`
-      : `Everything on this slide is readable from the back row. Move your seat back to see it from there.`;
+    if (fixing) {
+      const recoloured = report.lowContrast.length
+        ? `, and ${report.lowContrast.length} recoloured to pass ${MIN_CONTRAST}:1 with the room light on`
+        : "";
+      const fit = overflow
+        ? ` ${overflow} enlarged line${overflow === 1 ? " no longer fits" : "s no longer fit"} where ${overflow === 1 ? "it was" : "they were"} (dashed), so the slide needs rearranging.`
+        : " Everything still fits where it was, as far as text can tell; overlaps with lines and pictures are not checked.";
+      caption.textContent = `Right of the line is a preview of this slide's fix list: ${report.tooSmall.length} text run${report.tooSmall.length === 1 ? "" : "s"} enlarged to ${fixSize(report)} pt${recoloured}. It is a preview, not an edited PDF, so make the changes in your slide software.${fit}`;
+    } else {
+      caption.textContent = report.tooSmall.length || report.lowContrast.length
+        ? `Outlined text needs attention for the back row of this room. Move your seat back to see it from there, or show the fix.`
+        : `Everything on this slide is readable from the back row. Move your seat back to see it from there.`;
+    }
     return;
   }
   const distance = rowDistances(state.room)[seat];
-  const shares = rows(slide, state.room, state.mar)[seat].shares;
+  const shares = rows(shown(slide), state.room, state.mar)[seat].shares;
   const needed = Math.ceil(sizeFor(slide, state.room, distance, state.mar));
   seatInput.setAttribute("aria-valuetext", `Row ${seat + 1}, ${metres(distance)} from the screen`);
   title.textContent = `Slide ${slide.number} from row ${seat + 1}, ${metres(distance)} away`;
   canvas.setAttribute("aria-label", `Slide ${slide.number} blurred and washed out as seen from row ${seat + 1}`);
   caption.textContent = shares
-    ? `${percent(shares.readable)} of this slide's text is readable from here. Text needs about ${needed} pt to be read from this row.`
+    ? `${percent(shares.readable)} of this slide's text is readable from here${fixing ? " after the fix" : ""}. Text needs about ${needed} pt to be read from this row.`
     : "This slide has no text to check.";
 }
 
@@ -238,41 +259,91 @@ async function renderViewer(): Promise<void> {
   const token = ++renderToken;
   const stage = $("stage");
   const cssWidth = stage.clientWidth;
-  const key = `${slide.number} ${cssWidth} ${window.devicePixelRatio} ${state.seat === null ? "full" : state.ambient}`;
+  if (!cssWidth) return;
+  const report = slideReport(slide, state.room, state.ambient);
+  const fixing = state.fix && problemRuns(report).size > 0;
+  const key = `${slide.number} ${cssWidth} ${window.devicePixelRatio} ${state.seat === null ? "full" : "seat"} ${state.ambient} ${fixing} ${state.room.screenWidth} ${backDistance()}`;
+  let overflowBoxes: Box[] = [];
   if (key !== shownKey) {
     const canvas = await renderPage(slide.number, cssWidth);
     if (token !== renderToken) return;
+    const fixed = el("canvas");
+    fixed.width = canvas.width;
+    fixed.height = canvas.height;
+    if (fixing) {
+      fixed.getContext("2d")!.drawImage(canvas, 0, 0);
+      overflowBoxes = drawFix(fixed, slide, report, state.ambient);
+    }
     if (state.seat !== null) {
-      const context = canvas.getContext("2d")!;
-      const image = context.getImageData(0, 0, canvas.width, canvas.height);
-      washOut(image.data, state.ambient);
-      context.putImageData(image, 0, 0);
+      for (const target of fixing ? [canvas, fixed] : [canvas]) {
+        const context = target.getContext("2d")!;
+        const image = context.getImageData(0, 0, target.width, target.height);
+        washOut(image.data, state.ambient);
+        context.putImageData(image, 0, 0);
+      }
     }
     canvas.id = "slide";
     canvas.setAttribute("role", "img");
+    fixed.id = "fixed";
+    fixed.setAttribute("role", "img");
+    fixed.setAttribute("aria-label", `Preview of slide ${slide.number} with the fix list applied`);
     $("slide").replaceWith(canvas);
+    $("fixed").replaceWith(fixed);
+    overflow = overflowBoxes.length;
     shownKey = key;
+    const fixMarks = $("fix-marks");
+    fixMarks.replaceChildren(...overflowBoxes.map((box) => markAt(box, "mark mark-overflow")));
   }
+  $("fix-layer").hidden = !fixing;
+  $("wipe").hidden = !fixing;
+  $("stage").classList.toggle("fixing", fixing);
+  $("show-fix").hidden = problemRuns(report).size === 0;
+  $("show-fix").setAttribute("aria-pressed", String(state.fix));
+  $("show-fix").textContent = state.fix ? "Hide the fix" : "Show the fix";
+  $("mark-key").classList.toggle("with-fix", fixing);
 
   const marks = $("marks");
   marks.replaceChildren();
+  $("fix-marks").hidden = state.seat !== null;
   if (state.seat === null) {
-    const report = slideReport(slide, state.room, state.ambient);
     const lowContrast = new Set(report.lowContrast.map(({ run }) => run));
     for (const run of problemRuns(report)) {
       const kinds = [report.tooSmall.includes(run) && "mark-small", lowContrast.has(run) && "mark-contrast"].filter(Boolean);
-      const mark = el("div", `mark ${kinds.join(" ")}`);
-      Object.assign(mark.style, {
-        left: `${run.box.x * 100}%`,
-        top: `${run.box.y * 100}%`,
-        width: `${run.box.w * 100}%`,
-        height: `${run.box.h * 100}%`,
-      });
-      marks.append(mark);
+      marks.append(markAt(run.box, `mark ${kinds.join(" ")}`));
     }
   }
   showBlur();
   syncSeat(Math.round(walker.position));
+}
+
+function markAt(box: Box, className: string): HTMLElement {
+  const mark = el("div", className);
+  Object.assign(mark.style, {
+    left: `${box.x * 100}%`,
+    top: `${box.y * 100}%`,
+    width: `${box.w * 100}%`,
+    height: `${box.h * 100}%`,
+  });
+  return mark;
+}
+
+function setWipe(position: number): void {
+  wiper.position = position;
+  $("stage").style.setProperty("--wipe", `${position}%`);
+  $<HTMLInputElement>("wipe").value = String(Math.round(position));
+}
+
+async function toggleFix(): Promise<void> {
+  state.fix = !state.fix;
+  renderFinder();
+  renderRows(true);
+  await renderViewer();
+  if (!state.fix) return;
+  if (reducedMotion.matches) {
+    setWipe(50);
+    return;
+  }
+  gsap.fromTo(wiper, { position: 100 }, { position: 50, duration: 0.9, ease: "power3.out", onUpdate: () => setWipe(wiper.position) });
 }
 
 async function walkTo(seat: number | null, duration = 0.6): Promise<void> {
@@ -311,8 +382,8 @@ function renderRows(reveal = false): void {
   const list = $("rows");
   list.replaceChildren();
   if (!slide) return;
-  const data: Row[] = state.worst ? worstRows(state.slides, state.room, state.mar) : rows(slide, state.room, state.mar);
-  const fit = seatFit(state.slides, state.room, state.mar).row;
+  const data: Row[] = state.worst ? worstRows(state.slides.map(shown), state.room, state.mar) : rows(shown(slide), state.room, state.mar);
+  const fit = seatFit(state.slides.map(shown), state.room, state.mar).row;
   const scope = state.worst ? "the worst slide" : "this slide";
   for (const row of data) {
     const button = el("button", "row");
@@ -432,19 +503,20 @@ function renderRoomSummary(): void {
 }
 
 function renderFinder(): void {
-  const fit = seatFit(state.slides, state.room, state.mar);
+  const fit = seatFit(state.slides.map(shown), state.room, state.mar);
+  const after = state.fix ? " after the fix" : "";
   const result = $("finder-result");
   const sit = $<HTMLButtonElement>("sit");
   sit.hidden = fit.row === 0;
   if (fit.row) {
     const distance = rowDistances(state.room)[fit.row - 1];
     result.textContent = fit.row === state.room.rows
-      ? `With ${state.acuity} vision, every slide is readable from every row, including the back row at ${metres(distance)}.`
-      : `With ${state.acuity} vision, every slide is readable from row ${fit.row} or closer, ${metres(distance)} from the screen.`;
+      ? `With ${state.acuity} vision, every slide is readable${after} from every row, including the back row at ${metres(distance)}.`
+      : `With ${state.acuity} vision, every slide is readable${after} from row ${fit.row} or closer, ${metres(distance)} from the screen.`;
     sit.textContent = `Sit in row ${fit.row}`;
   } else {
     const failing = fit.reach.filter(({ lastRow }) => lastRow === 0).length;
-    result.textContent = `With ${state.acuity} vision, no seat in this room shows every slide clearly. ${failing} of ${state.slides.length} slides have text that is too small even from row 1.`;
+    result.textContent = `With ${state.acuity} vision, no seat in this room shows every slide clearly${after}. ${failing} of ${state.slides.length} slides have text that is too small even from row 1.`;
   }
 }
 
@@ -455,6 +527,7 @@ function renderNote(): void {
   const seatRow = Math.max(1, fit.row);
   const seatDistance = rowDistances(room)[seatRow - 1];
   const note = $("note");
+  note.className = "note";
   const table = el("table");
   const head = el("tr");
   for (const label of ["Slide", "Readable up to", "Smallest text", `Needed from row ${seatRow}`]) head.append(el("th", "", label));
@@ -497,7 +570,53 @@ function renderNote(): void {
   );
 }
 
+function renderHandout(): void {
+  const size = handoutSize(state.mar);
+  const note = $("note");
+  note.className = "note handout";
+  note.style.setProperty("--print-size", `${size}pt`);
+  const sections = state.slides.map((slide) => {
+    const section = el("section");
+    section.append(el("h2", "", `Slide ${slide.number}`));
+    const bands: string[][] = [];
+    let previous: TextRun | null = null;
+    for (const group of lines(slide)) {
+      const first = group[0];
+      const sameBand = previous && Math.abs(first.origin.y - previous.origin.y) * slide.height < 0.3 * first.fontSize;
+      const text = group.map((run) => run.text).join(" ");
+      if (sameBand) bands.at(-1)!.push(text);
+      else bands.push([text]);
+      previous = first;
+    }
+    if (!bands.length) section.append(el("p", "line", "This slide has no text. Pictures of text are not included."));
+    for (const cells of bands) {
+      const line = el("p", "line");
+      line.append(...cells.map((cell) => el("span", "", cell)));
+      section.append(line);
+    }
+    return section;
+  });
+  note.replaceChildren(
+    el("h1", "", `Large-print copy of ${state.name}`),
+    el(
+      "p",
+      "small",
+      `Set in ${size} pt for a reader with ${state.acuity} vision at a normal reading distance of 40 cm. The text is taken from the PDF, so pictures, charts drawn as images and diagrams are not included, and the line order may differ from the slide.`,
+    ),
+    ...sections,
+  );
+}
+
+function currentSettings(): Settings {
+  return { preset: roomSelect.value, room: state.room, ambient: state.ambient, acuity: state.acuity };
+}
+
+function syncUrl(): void {
+  history.replaceState(null, "", `${location.pathname}?${toQuery(currentSettings())}`);
+}
+
 function render(reveal = false): void {
+  syncUrl();
   renderRoomSummary();
   renderFinder();
   updateThumbs();
@@ -603,7 +722,7 @@ acuitySelect.addEventListener("change", () => {
 acuityCustom.addEventListener("input", () => setAcuity(acuityCustom.value));
 
 $("sit").addEventListener("click", () => {
-  const row = seatFit(state.slides, state.room, state.mar).row;
+  const row = seatFit(state.slides.map(shown), state.room, state.mar).row;
   if (row) {
     void walkTo(row - 1);
     $("viewer").scrollIntoView({ block: "nearest", behavior: reducedMotion.matches ? "auto" : "smooth" });
@@ -614,6 +733,44 @@ $("print-note").addEventListener("click", () => {
   renderNote();
   window.print();
 });
+
+$("print-handout").addEventListener("click", () => {
+  renderHandout();
+  window.print();
+});
+
+$("show-fix").addEventListener("click", () => void toggleFix());
+
+$("wipe").addEventListener("input", (event) => {
+  gsap.killTweensOf(wiper);
+  setWipe((event.target as HTMLInputElement).valueAsNumber);
+});
+
+$("copy-link").addEventListener("click", async () => {
+  syncUrl();
+  const status = $("copy-status");
+  try {
+    await navigator.clipboard.writeText(location.href);
+    status.textContent = "Link copied. Anyone who opens it gets this room, light and eyesight.";
+  } catch {
+    status.textContent = `Copy this link: ${location.href}`;
+  }
+});
+
+function applySettings(settings: Settings): void {
+  roomSelect.value = settings.preset;
+  $("custom").hidden = settings.preset !== "custom";
+  if (settings.preset === "custom") fillCustom(settings.room);
+  ambientInput.value = String(settings.ambient);
+  $("ambient-value").textContent = percent(settings.ambient);
+  const listed = [...acuitySelect.options].some((option) => option.value === settings.acuity);
+  acuitySelect.value = listed ? settings.acuity : "custom";
+  acuityCustom.hidden = listed;
+  if (!listed) acuityCustom.value = settings.acuity;
+  Object.assign(state, { room: settings.room, ambient: settings.ambient, acuity: settings.acuity, mar: parseAcuity(settings.acuity)! });
+}
+
+applySettings(fromQuery(location.search, currentSettings()));
 
 seatInput.addEventListener("input", () => {
   const position = seatInput.valueAsNumber;

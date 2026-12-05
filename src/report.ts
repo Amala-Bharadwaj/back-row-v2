@@ -5,6 +5,7 @@ import {
   READABLE_ARCMIN,
   type Room,
   classify,
+  heightForAngle,
   requiredFontSize,
   rowDistances,
   screenHeight,
@@ -87,4 +88,12 @@ export function seatFit(slides: Slide[], room: Room, mar: number): SeatFit {
 
 export function sizeFor(slide: Slide, room: Room, distance: number, mar: number): number {
   return requiredFontSize(distance, slide.height, screenHeight(room, slide.width, slide.height), READABLE_ARCMIN * mar);
+}
+
+const READING_DISTANCE = 0.4;
+const LARGE_PRINT_MIN = 18;
+const METRES_PER_POINT = 0.0254 / 72;
+
+export function handoutSize(mar: number): number {
+  return Math.max(LARGE_PRINT_MIN, Math.ceil(heightForAngle(READABLE_ARCMIN * mar, READING_DISTANCE) / METRES_PER_POINT));
 }
