@@ -1,4 +1,6 @@
+import "@fontsource-variable/atkinson-hyperlegible-next";
 import "./style.css";
+import { stagger, waapi } from "animejs";
 import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask, type PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { DEFAULT_AMBIENT, MIN_CONTRAST, washOut } from "./contrast";
@@ -10,6 +12,14 @@ import { PRESETS } from "./rooms";
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 const BLUR_PER_CHARACTER = 0.15;
+
+const ICONS = {
+  ok: "M3.5 8.5l3 3 6-7",
+  warn: "M8 3.5v5.5M8 12.5v.01",
+  bad: "M4.5 4.5l7 7M11.5 4.5l-7 7",
+};
+
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -51,6 +61,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text 
   return node;
 }
 
+function icon(kind: keyof typeof ICONS): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[kind]);
+  svg.append(path);
+  return svg;
+}
+
 function announce(message: string): void {
   $("announce").textContent = message;
 }
@@ -65,7 +86,7 @@ function examples(runs: TextRun[]): string {
   texts.sort((a, b) => b.length - a.length);
   return texts
     .slice(0, 3)
-    .map((text) => `“${text.length > 40 ? `${text.slice(0, 39)}…` : text}”`)
+    .map((text) => `"${text.length > 40 ? `${text.slice(0, 39)}...` : text}"`)
     .join(", ");
 }
 
@@ -79,7 +100,7 @@ function backDistance(): number {
 
 async function loadDeck(data: ArrayBuffer, name: string): Promise<void> {
   const status = $("deck-name");
-  status.textContent = `Reading ${name}…`;
+  status.textContent = `Reading ${name}...`;
   $("main").setAttribute("aria-busy", "true");
   try {
     const task = getDocument({ data: new Uint8Array(data) });
@@ -87,11 +108,11 @@ async function loadDeck(data: ArrayBuffer, name: string): Promise<void> {
     const slides = await readDeck(doc);
     await state.task?.destroy();
     Object.assign(state, { task, doc, slides, current: 0, seat: null });
-    status.textContent = `${name} · ${slides.length} slide${slides.length === 1 ? "" : "s"}`;
+    status.textContent = `${name} has ${slides.length} slide${slides.length === 1 ? "" : "s"}.`;
     await renderThumbs();
-    render();
+    render(true);
   } catch {
-    status.textContent = `Could not read ${name}. Is it a PDF?`;
+    status.textContent = `Could not read ${name}. Check that it is a PDF and try again.`;
   } finally {
     $("main").removeAttribute("aria-busy");
   }
@@ -138,7 +159,7 @@ function updateThumbs(): void {
     const issues = problemRuns(slideReport(state.slides[index], state.room, state.ambient)).size;
     const badge = button.querySelector(".badge")!;
     badge.className = `badge ${issues ? "badge-issue" : "badge-ok"}`;
-    badge.textContent = issues ? `${issues} to fix` : "OK";
+    badge.replaceChildren(icon(issues ? "bad" : "ok"), issues ? `${issues} to fix` : "OK");
     const summary = issues ? `${issues} text run${issues === 1 ? "" : "s"} to fix` : "no problems";
     button.setAttribute("aria-label", `Slide ${index + 1}, ${summary}`);
     if (index === state.current) button.setAttribute("aria-current", "true");
@@ -147,6 +168,7 @@ function updateThumbs(): void {
 }
 
 let renderToken = 0;
+let shownSeat: number | null = null;
 
 async function renderViewer(): Promise<void> {
   const slide = state.slides[state.current];
@@ -182,8 +204,8 @@ async function renderViewer(): Promise<void> {
     }
     canvas.setAttribute("aria-label", `Slide ${slide.number}: ${slideTitle(slide)}`);
     caption.textContent = report.tooSmall.length || report.lowContrast.length
-      ? `Outlined text needs attention for the back row of this room. Select a row on the right to see it from there.`
-      : `Everything on this slide is readable from the back row. Select a row on the right to see it from there.`;
+      ? `Outlined text needs attention for the back row of this room. Select a row in the seating chart to see it from there.`
+      : `Everything on this slide is readable from the back row. Select a row in the seating chart to see it from there.`;
   } else {
     const distance = rowDistances(state.room)[seat];
     const screen = screenHeight(state.room, slide.width, slide.height);
@@ -194,6 +216,7 @@ async function renderViewer(): Promise<void> {
     washOut(image.data, state.ambient);
     context.putImageData(image, 0, 0);
     canvas.style.filter = `blur(${sigma.toFixed(2)}px)`;
+    if (seat !== shownSeat) canvas.classList.add("walk");
     const shares = rows(slide, state.room)[seat].shares;
     const needed = Math.ceil((heightForAngle(READABLE_ARCMIN, distance) / screen) * slide.height);
     title.textContent = `Slide ${slide.number} from row ${seat + 1}, ${metres(distance)} away`;
@@ -205,10 +228,11 @@ async function renderViewer(): Promise<void> {
   $("exit-seat").hidden = seat === null;
   $("mark-key").hidden = seat !== null;
   stage.classList.toggle("seat", seat !== null);
+  shownSeat = seat;
   $("slide").replaceWith(canvas);
 }
 
-function renderRows(): void {
+function renderRows(reveal = false): void {
   const slide = state.slides[state.current];
   const list = $("rows");
   list.replaceChildren();
@@ -237,20 +261,25 @@ function renderRows(): void {
       );
     } else {
       bar.append(el("span", "segment empty"));
-      summary = "–";
+      summary = "None";
       button.setAttribute("aria-label", `Row ${row.number}, ${metres(row.distance)}: no text to check.`);
     }
-    const icon = !row.shares || row.shares.readable === 1 ? "✓" : row.shares.unreadable > 0 ? "✕" : "!";
-    button.append(
-      el("span", "row-label", `Row ${row.number}`),
-      el("span", "row-distance", metres(row.distance)),
-      bar,
-      el("span", "row-value", `${icon} ${summary}`),
-    );
+    const kind = !row.shares || row.shares.readable === 1 ? "ok" : row.shares.unreadable > 0 ? "bad" : "warn";
+    const value = el("span", `row-value ${kind}`);
+    value.append(icon(kind), summary);
+    button.append(el("span", "row-label", `Row ${row.number}`), el("span", "row-distance", metres(row.distance)), bar, value);
     button.addEventListener("click", () => selectSeat(row.number - 1));
     const item = el("li");
     item.append(button);
     list.append(item);
+  }
+  if (reveal && !reducedMotion.matches) {
+    waapi.animate(list.querySelectorAll(".bar"), {
+      clipPath: ["inset(0 100% 0 0)", "inset(0 0% 0 0)"],
+      duration: 650,
+      delay: stagger(28),
+      ease: "cubic-bezier(0.16, 1, 0.3, 1)",
+    });
   }
 }
 
@@ -278,7 +307,7 @@ function renderFixes(): void {
         el(
           "li",
           "issue small",
-          `Smallest text is “${report.smallest.text}” at ${pt(report.smallest.fontSize)}. The back row needs at least ${required} pt.`,
+          `Smallest text is "${report.smallest.text}" at ${pt(report.smallest.fontSize)}. The back row needs at least ${required} pt.`,
         ),
         el(
           "li",
@@ -316,13 +345,13 @@ function renderFixes(): void {
 
 function renderRoomSummary(): void {
   const r = state.room;
-  $("room-summary").textContent = `${metres(r.screenWidth)} screen · rows from ${metres(r.firstRow)} to ${metres(backDistance())}`;
+  $("room-summary").textContent = `A ${metres(r.screenWidth)} screen, with rows from ${metres(r.firstRow)} to ${metres(backDistance())} away.`;
 }
 
-function render(): void {
+function render(reveal = false): void {
   renderRoomSummary();
   updateThumbs();
-  renderRows();
+  renderRows(reveal);
   renderFixes();
   void renderViewer();
 }
@@ -330,7 +359,7 @@ function render(): void {
 function selectSlide(index: number): void {
   if (index < 0 || index >= state.slides.length) return;
   state.current = index;
-  render();
+  render(true);
   document.querySelector<HTMLElement>(`.thumb[data-index="${index}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   announce(`Slide ${index + 1} of ${state.slides.length}`);
 }
@@ -341,10 +370,10 @@ function selectSeat(index: number | null): void {
   announce(state.seat === null ? "Full slide view" : `Showing the slide from row ${state.seat + 1}`);
 }
 
-function setRoom(room: Room): void {
+function setRoom(room: Room, reveal = false): void {
   state.room = room;
   if (state.seat !== null && state.seat >= room.rows) state.seat = null;
-  render();
+  render(reveal);
 }
 
 for (const preset of PRESETS) roomSelect.append(new Option(preset.label, preset.id));
@@ -358,7 +387,7 @@ function fillCustom(room: Room): void {
 roomSelect.addEventListener("change", () => {
   const preset = PRESETS.find((p) => p.id === roomSelect.value);
   $("custom").hidden = Boolean(preset);
-  if (preset) setRoom({ ...preset });
+  if (preset) setRoom({ ...preset }, true);
   else fillCustom(state.room);
 });
 
@@ -384,7 +413,7 @@ ambientInput.addEventListener("input", () => {
 for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
   radio.addEventListener("change", () => {
     state.worst = radio.value === "worst";
-    renderRows();
+    renderRows(true);
   });
 }
 

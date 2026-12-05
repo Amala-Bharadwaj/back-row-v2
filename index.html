@@ -2,16 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="theme-color" content="#0e0f12" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Upload a slide deck, pick a room, and see which rows can read each slide." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231b64be'/%3E%3Crect x='6' y='8' width='20' height='3' rx='1.5' fill='white'/%3E%3Crect x='6' y='15' width='20' height='3' rx='1.5' fill='white' opacity='.7'/%3E%3Crect x='6' y='22' width='20' height='3' rx='1.5' fill='white' opacity='.4'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e0f12'/%3E%3Crect x='9' y='5' width='14' height='3' rx='1' fill='%23fbf8f1'/%3E%3Crect x='8' y='12' width='16' height='3' rx='1.5' fill='%235b9cf0'/%3E%3Crect x='6' y='18' width='20' height='3' rx='1.5' fill='%23e5a823'/%3E%3Crect x='4' y='24' width='24' height='3' rx='1.5' fill='%23e0703f'/%3E%3C/svg%3E" />
     <title>Back Row: see your slides from every seat</title>
   </head>
   <body>
     <a class="skip" href="#viewer">Skip to slide view</a>
     <header class="masthead">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="14" y="8" width="36" height="6" rx="1.5" fill="#fbf8f1" />
+        <path d="M14 14h36l10 42H4z" fill="#fbf8f1" opacity=".08" />
+        <rect x="16" y="24" width="32" height="5" rx="2.5" fill="#5b9cf0" />
+        <rect x="11" y="35" width="42" height="5" rx="2.5" fill="#e5a823" />
+        <rect x="6" y="46" width="52" height="5" rx="2.5" fill="#e0703f" />
+      </svg>
       <h1>Back Row</h1>
-      <p class="tagline">Upload your slides, pick the room, and see which rows can actually read them.</p>
+      <p class="tagline">Upload your slides, pick the room, and see which rows can actually read them. Your PDF never leaves this browser.</p>
     </header>
 
     <main id="main">
@@ -25,7 +33,7 @@
           </div>
           <div class="samples" role="group" aria-labelledby="deck-label">
             <button type="button" class="button" data-sample="lecture.pdf">Sample lecture</button>
-            <button type="button" class="button" data-sample="lecture-fixed.pdf">Sample, fixed</button>
+            <button type="button" class="button" data-sample="lecture-fixed.pdf">Sample lecture, fixed</button>
           </div>
           <p class="deck-name" id="deck-name" role="status"></p>
         </div>
@@ -82,9 +90,12 @@
               <label><input type="radio" name="mode" value="worst" /><span>Worst slide</span></label>
             </div>
           </div>
-          <div class="screen" aria-hidden="true">Screen</div>
-          <p class="rows-head" aria-hidden="true"><span>Row</span><span>Distance</span><span></span><span>Readable</span></p>
-          <ol class="rows" id="rows" aria-describedby="rows-hint"></ol>
+          <div class="auditorium">
+            <div class="screen" aria-hidden="true"></div>
+            <p class="screen-label" aria-hidden="true">Screen</p>
+            <p class="rows-head" aria-hidden="true"><span>Row</span><span>Distance</span><span></span><span>Readable</span></p>
+            <ol class="rows" id="rows" aria-describedby="rows-hint"></ol>
+          </div>
           <p class="hint" id="rows-hint">Each bar is a row: the share of this slide's text that is readable, borderline or unreadable from there. Select a row to see the slide from that seat.</p>
           <ul class="key">
             <li><span class="swatch readable"></span>Readable</li>
@@ -95,8 +106,10 @@
       </div>
 
       <section class="fixes" aria-labelledby="fix-title">
-        <h2 id="fix-title">Fix list</h2>
-        <p id="fix-summary"></p>
+        <div class="fixes-head">
+          <h2 id="fix-title">Fix list</h2>
+          <p id="fix-summary"></p>
+        </div>
         <ol id="fix-list" class="fix-list"></ol>
       </section>
     </main>
@@ -118,7 +131,7 @@
           just legible. It is an illustration, not a simulation of anyone's eyes.
         </p>
       </details>
-      <p class="hint">Keys: <kbd>←</kbd> <kbd>→</kbd> change slide, <kbd>Esc</kbd> leaves the seat view. Your PDF never leaves this browser.</p>
+      <p class="hint">Use <kbd>←</kbd> and <kbd>→</kbd> to change slide, and <kbd>Esc</kbd> to leave the seat view.</p>
     </footer>
 
     <div id="announce" class="visually-hidden" aria-live="polite"></div>
