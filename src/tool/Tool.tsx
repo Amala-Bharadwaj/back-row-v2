@@ -1,5 +1,5 @@
 import { gsap } from "gsap";
-import { type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import NumberFlow from "@number-flow/react";
 import { DEFAULT_AMBIENT, MIN_CONTRAST, washOut } from "../contrast";
@@ -15,11 +15,6 @@ import SpotlightCard from "../components/bits/SpotlightCard";
 import { Icon, type IconKind } from "./icons";
 import { Note } from "./Note";
 import { backDistance, blurAt, examples, metres, percent, plural, problemRuns, pt, reducedMotion, slideTitle } from "./format";
-
-export interface ToolHandle {
-  openFile(file: File): void;
-  openSample(): void;
-}
 
 const ACUITIES: [string, string][] = [
   ["20/20", "Typical, 20/20"],
@@ -56,7 +51,7 @@ function MarkBox({ box, className }: { box: Box; className: string }) {
   );
 }
 
-export function Tool({ ref }: { ref?: Ref<ToolHandle> }) {
+export function Tool() {
   const initial = useMemo(
     () => fromQuery(location.search, { preset: "hall", room: { ...PRESETS[1] }, ambient: DEFAULT_AMBIENT, acuity: "20/20" }),
     [],
@@ -193,17 +188,6 @@ export function Tool({ ref }: { ref?: Ref<ToolHandle> }) {
 
   const loadSample = useCallback(async (file: string) => loadDeck(await fetchSample(file), file), [loadDeck]);
   const loadFile = useCallback(async (file: File) => loadDeck(await file.arrayBuffer(), file.name), [loadDeck]);
-
-  useImperativeHandle(
-    ref,
-    () => ({
-      openFile: (file) => void loadFile(file),
-      openSample: () => {
-        if (live.current.count === 0 || deck?.name !== "lecture.pdf") void loadSample("lecture.pdf");
-      },
-    }),
-    [loadFile, loadSample, deck],
-  );
 
   useEffect(() => {
     void loadSample("lecture.pdf");
@@ -572,9 +556,9 @@ export function Tool({ ref }: { ref?: Ref<ToolHandle> }) {
               thickness={8}
               activeThickness={14}
               maxStretch={24}
-              rangeColor="#a8640a"
-              trackColor="rgba(29, 21, 18, 0.16)"
-              thumbColor="#1d1512"
+              rangeColor="#ffb23f"
+              trackColor="rgba(247, 240, 225, 0.2)"
+              thumbColor="#f7f0e1"
               className="elastic"
             />
             <output className="slider-value">{percent(ambient)}</output>
