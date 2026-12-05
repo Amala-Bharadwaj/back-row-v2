@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="theme-color" content="#0e0f12" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Upload a slide deck, pick a room, and see which rows can read each slide." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e0f12'/%3E%3Crect x='9' y='5' width='14' height='3' rx='1' fill='%23fbf8f1'/%3E%3Crect x='8' y='12' width='16' height='3' rx='1.5' fill='%235b9cf0'/%3E%3Crect x='6' y='18' width='20' height='3' rx='1.5' fill='%23e5a823'/%3E%3Crect x='4' y='24' width='24' height='3' rx='1.5' fill='%23e0703f'/%3E%3C/svg%3E" />
+    <title>Back Row: see your slides from every seat</title>
+    <script type="module" crossorigin src="/Program Files/Git/back-row-v2/innovateher/assets/index-BychWNRi.js"></script>
+    <link rel="stylesheet" crossorigin href="/Program Files/Git/back-row-v2/innovateher/assets/index-CdL8rMRg.css">
+  </head>
+  <body>
+    <a class="skip" href="#viewer">Skip to slide view</a>
+    <header class="masthead">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="14" y="8" width="36" height="6" rx="1.5" fill="#fbf8f1" />
+        <path d="M14 14h36l10 42H4z" fill="#fbf8f1" opacity=".08" />
+        <rect x="16" y="24" width="32" height="5" rx="2.5" fill="#5b9cf0" />
+        <rect x="11" y="35" width="42" height="5" rx="2.5" fill="#e5a823" />
+        <rect x="6" y="46" width="52" height="5" rx="2.5" fill="#e0703f" />
+      </svg>
+      <h1>Back Row</h1>
+      <p class="tagline">Upload your slides, pick the room, and see which rows can actually read them. Your PDF never leaves this browser.</p>
+    </header>
+
+    <main id="main">
+      <section class="setup" aria-label="Deck and room">
+        <div class="field deck-field">
+          <span class="field-label" id="deck-label">Deck</span>
+          <div class="drop" id="drop">
+            <label class="button primary" for="file">Upload PDF</label>
+            <input type="file" id="file" accept="application/pdf,.pdf" class="visually-hidden" />
+            <span class="hint">or drop a PDF anywhere</span>
+          </div>
+          <div class="samples" role="group" aria-labelledby="deck-label">
+            <button type="button" class="button" data-sample="lecture.pdf">Sample lecture</button>
+            <button type="button" class="button" data-sample="lecture-fixed.pdf">Sample lecture, fixed</button>
+          </div>
+          <p class="deck-name" id="deck-name" role="status"></p>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="room">Room</label>
+          <select id="room"></select>
+          <fieldset id="custom" class="custom" hidden>
+            <legend class="visually-hidden">Custom room</legend>
+            <label>Screen width <span class="unit">m</span><input type="number" id="screen-width" min="0.5" max="30" step="0.1" /></label>
+            <label>First row <span class="unit">m</span><input type="number" id="first-row" min="0.5" max="50" step="0.1" /></label>
+            <label>Row spacing <span class="unit">m</span><input type="number" id="row-spacing" min="0.3" max="5" step="0.05" /></label>
+            <label>Rows<input type="number" id="row-count" min="1" max="60" step="1" /></label>
+          </fieldset>
+          <p class="hint" id="room-summary"></p>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="ambient">Room light on the screen</label>
+          <div class="slider">
+            <input type="range" id="ambient" min="0" max="0.5" step="0.01" aria-describedby="ambient-hint" />
+            <output id="ambient-value" for="ambient"></output>
+          </div>
+          <p class="hint" id="ambient-hint">Share of white added to every colour by room light. 15% is a lit lecture hall.</p>
+        </div>
+      </section>
+
+      <div class="workspace">
+        <nav class="strip" aria-label="Slides">
+          <ol id="thumbs"></ol>
+        </nav>
+
+        <section class="viewer" id="viewer" aria-labelledby="view-title" tabindex="-1">
+          <div class="viewer-head">
+            <h2 id="view-title">Slide</h2>
+            <button type="button" class="button" id="exit-seat" hidden>Back to full view <kbd>Esc</kbd></button>
+          </div>
+          <div class="stage" id="stage">
+            <canvas id="slide" role="img"></canvas>
+            <div class="marks" id="marks" aria-hidden="true"></div>
+          </div>
+          <p class="caption" id="caption"></p>
+          <ul class="key" id="mark-key">
+            <li><span class="swatch mark-small"></span>Too small for the back row</li>
+            <li><span class="swatch mark-contrast"></span>Low contrast with room light</li>
+          </ul>
+        </section>
+
+        <section class="hall" aria-labelledby="hall-title">
+          <div class="hall-head">
+            <h2 id="hall-title">Who can read it</h2>
+            <div class="toggle" role="radiogroup" aria-label="Seating chart shows">
+              <label><input type="radio" name="mode" value="current" checked /><span>This slide</span></label>
+              <label><input type="radio" name="mode" value="worst" /><span>Worst slide</span></label>
+            </div>
+          </div>
+          <div class="auditorium">
+            <div class="screen" aria-hidden="true"></div>
+            <p class="screen-label" aria-hidden="true">Screen</p>
+            <p class="rows-head" aria-hidden="true"><span>Row</span><span>Distance</span><span></span><span>Readable</span></p>
+            <ol class="rows" id="rows" aria-describedby="rows-hint"></ol>
+          </div>
+          <p class="hint" id="rows-hint">Each bar is a row: the share of this slide's text that is readable, borderline or unreadable from there. Select a row to see the slide from that seat.</p>
+          <ul class="key">
+            <li><span class="swatch readable"></span>Readable</li>
+            <li><span class="swatch marginal"></span>Borderline</li>
+            <li><span class="swatch unreadable"></span>Unreadable</li>
+          </ul>
+        </section>
+      </div>
+
+      <section class="fixes" aria-labelledby="fix-title">
+        <div class="fixes-head">
+          <h2 id="fix-title">Fix list</h2>
+          <p id="fix-summary"></p>
+        </div>
+        <ol id="fix-list" class="fix-list"></ol>
+      </section>
+    </main>
+
+    <footer class="colophon">
+      <details>
+        <summary>How it works</summary>
+        <p>
+          Each text run's font size is read from the PDF and scaled to the projected screen: height on screen =
+          font size ÷ page height × screen height. From a row <var>d</var> metres away that height <var>h</var>
+          covers an angle θ = 2·atan(<var>h</var> ÷ 2<var>d</var>). Text is readable at 16 arcminutes or more, the
+          minimum character height in ANSI/HFES 100-2007, borderline from 10 to 16, and unreadable below 10.
+          Font size is the full em height, so this slightly flatters small text.
+        </p>
+        <p>
+          Contrast is the WCAG ratio between the text colour and the background sampled from the rendered slide,
+          with room light added to both luminances: (L<sub>1</sub> + A + 0.05) ÷ (L<sub>2</sub> + A + 0.05). Text
+          under 4.5:1 is flagged. The seat view adds the same light and a blur sized so that 16-arcminute text stays
+          just legible. It is an illustration, not a simulation of anyone's eyes.
+        </p>
+      </details>
+      <p class="hint">Use <kbd>←</kbd> and <kbd>→</kbd> to change slide, and <kbd>Esc</kbd> to leave the seat view.</p>
+    </footer>
+
+    <div id="announce" class="visually-hidden" aria-live="polite"></div>
+  </body>
+</html>
