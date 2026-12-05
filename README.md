@@ -28,7 +28,7 @@ The sample deck (`public/samples/lecture.pdf`) opens automatically. It includes 
 
 ```sh
 npm install
-npm run dev        # http://localhost:5173/back-row/
+npm run dev        # http://localhost:5173/back-row/, pitch slides at /back-row/deck.html
 npm test           # geometry, contrast and sample-deck tests
 npm run build      # static site in dist/
 ```
@@ -36,6 +36,8 @@ npm run build      # static site in dist/
 The sample decks are generated with matplotlib: `python scripts/make_sample_deck.py`.
 
 Everything runs in the browser. The PDF is never uploaded anywhere.
+
+`deck.html` is the slide deck used in the demo video and the live pitch. It runs on the same sample lecture and the same code as the tool. Use the arrow keys, space or a click to advance, and F for fullscreen.
 
 ## How it works
 
@@ -103,7 +105,7 @@ Custom rooms take the same four numbers.
 ## Credits
 
 - [pdf.js](https://mozilla.github.io/pdf.js/) (Mozilla, Apache 2.0) parses and renders the PDFs.
-- The hero crowd is adapted from the Crowd Canvas component by [Skiper UI](https://skiper-ui.com), drawn with [Open Peeps](https://www.openpeeps.com/) by Pablo Stanley (CC0).
+- The audience on the pitch slides is adapted from the Crowd Canvas component by [Skiper UI](https://skiper-ui.com), drawn with [Open Peeps](https://www.openpeeps.com/) by Pablo Stanley (CC0).
 - Light rays, text effects, cards, sliders and film grain are adapted from [React Bits](https://reactbits.dev) (MIT).
 - Thresholds from ANSI/HFES 100-2007, Human Factors and Ergonomics Society.
 - Contrast formula from WCAG 2.2, W3C.

@@ -36,8 +36,13 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
-  const request = event.request.mode === "navigate" ? new URL("./", self.location).href : event.request;
-  event.respondWith(caches.match(request, { ignoreSearch: true }).then((hit) => hit || fetch(event.request)));
+  const home = new URL("./", self.location).href;
+  event.respondWith(
+    caches
+      .match(event.request, { ignoreSearch: true })
+      .then((hit) => hit || (event.request.mode === "navigate" ? caches.match(home) : undefined))
+      .then((hit) => hit || fetch(event.request)),
+  );
 });
 `,
       });
@@ -48,6 +53,11 @@ self.addEventListener("fetch", (event) => {
 export default defineConfig({
   base: process.env.BASE_PATH ?? "/back-row/",
   plugins: [react(), tailwindcss(), offline()],
+  build: {
+    rolldownOptions: {
+      input: { main: "index.html", deck: "deck.html" },
+    },
+  },
   test: {
     testTimeout: 60000,
   },
