@@ -1,3 +1,12 @@
+@font-face {
+  font-family: "Back Row Figures";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0030-0039;
+}
+
 :root {
   color-scheme: dark;
   --house: #0e0f12;
@@ -21,7 +30,7 @@
   --mark-contrast: #7c3aed;
   --focus: #9cc3ff;
   --radius: 14px;
-  --sans: "Atkinson Hyperlegible Next Variable", "Segoe UI", system-ui, sans-serif;
+  --sans: "Back Row Figures", "Atkinson Hyperlegible Next Variable", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", monospace;
   font-family: var(--sans);
   font-size: 16px;
