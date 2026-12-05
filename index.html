@@ -29,13 +29,13 @@
           <div class="drop" id="drop">
             <label class="button primary" for="file">Upload PDF</label>
             <input type="file" id="file" accept="application/pdf,.pdf" class="visually-hidden" />
-            <span class="hint">or drop a PDF anywhere</span>
+            <span class="or" aria-hidden="true">or try</span>
+            <div class="samples" role="group" aria-labelledby="deck-label">
+              <button type="button" class="button" data-sample="lecture.pdf">Sample lecture</button>
+              <button type="button" class="button" data-sample="lecture-fixed.pdf">Same lecture, fixed</button>
+            </div>
           </div>
-          <div class="samples" role="group" aria-labelledby="deck-label">
-            <button type="button" class="button" data-sample="lecture.pdf">Sample lecture</button>
-            <button type="button" class="button" data-sample="lecture-fixed.pdf">Sample lecture, fixed</button>
-          </div>
-          <p class="deck-name" id="deck-name" role="status"></p>
+          <p class="hint deck-name"><span id="deck-name" role="status"></span> You can also drop a PDF anywhere on the page.</p>
         </div>
 
         <div class="field">
@@ -74,6 +74,11 @@
           <div class="stage" id="stage">
             <canvas id="slide" role="img"></canvas>
             <div class="marks" id="marks" aria-hidden="true"></div>
+          </div>
+          <div class="walk">
+            <label class="field-label" for="seat">Where you sit</label>
+            <input type="range" id="seat" min="0" max="16" step="1" value="0" />
+            <p class="walk-ends" aria-hidden="true"><span>At your laptop</span><span id="seat-back">Back row</span></p>
           </div>
           <p class="caption" id="caption"></p>
           <ul class="key" id="mark-key">

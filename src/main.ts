@@ -1,6 +1,6 @@
 import "@fontsource-variable/atkinson-hyperlegible-next";
 import "./style.css";
-import { stagger, waapi } from "animejs";
+import { gsap } from "gsap";
 import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask, type PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { DEFAULT_AMBIENT, MIN_CONTRAST, washOut } from "./contrast";
@@ -107,6 +107,9 @@ async function loadDeck(data: ArrayBuffer, name: string): Promise<void> {
     const doc = await task.promise;
     const slides = await readDeck(doc);
     await state.task?.destroy();
+    walkTween?.kill();
+    walker.position = 0;
+    shownKey = "";
     Object.assign(state, { task, doc, slides, current: 0, seat: null });
     status.textContent = `${name} has ${slides.length} slide${slides.length === 1 ? "" : "s"}.`;
     await renderThumbs();
@@ -168,7 +171,64 @@ function updateThumbs(): void {
 }
 
 let renderToken = 0;
-let shownSeat: number | null = null;
+let shownKey = "";
+let walkId = 0;
+let walkTween: gsap.core.Tween | null = null;
+const walker = { position: 0 };
+const seatInput = $<HTMLInputElement>("seat");
+
+function blurAt(position: number): number {
+  const slide = state.slides[state.current];
+  if (!slide || position <= 0) return 0;
+  const { firstRow, rowSpacing } = state.room;
+  const distance = firstRow + Math.max(0, position - 1) * rowSpacing;
+  const screen = screenHeight(state.room, slide.width, slide.height);
+  const cssHeight = ($("stage").clientWidth * slide.height) / slide.width;
+  const sigma = (BLUR_PER_CHARACTER * heightForAngle(READABLE_ARCMIN, distance) * cssHeight) / screen;
+  return position < 1 ? position * sigma : sigma;
+}
+
+function showBlur(): void {
+  const sigma = state.seat === null ? 0 : blurAt(walker.position);
+  $("slide").style.filter = sigma > 0 ? `blur(${sigma.toFixed(2)}px)` : "";
+}
+
+function syncSeat(position: number): void {
+  const slide = state.slides[state.current];
+  if (!slide) return;
+  const seat = position > 0 ? position - 1 : null;
+  const title = $("view-title");
+  const caption = $("caption");
+  const canvas = $("slide");
+  for (const [index, button] of document.querySelectorAll<HTMLButtonElement>(".row").entries()) {
+    button.setAttribute("aria-pressed", String(index === seat));
+  }
+  seatInput.value = String(position);
+  $("exit-seat").hidden = state.seat === null;
+  $("mark-key").hidden = state.seat !== null;
+  $("stage").classList.toggle("seat", state.seat !== null);
+
+  if (seat === null) {
+    seatInput.setAttribute("aria-valuetext", "At your laptop, full view");
+    title.textContent = `Slide ${slide.number} of ${state.slides.length}`;
+    const report = slideReport(slide, state.room, state.ambient);
+    canvas.setAttribute("aria-label", `Slide ${slide.number}: ${slideTitle(slide)}`);
+    caption.textContent = report.tooSmall.length || report.lowContrast.length
+      ? `Outlined text needs attention for the back row of this room. Move your seat back to see it from there.`
+      : `Everything on this slide is readable from the back row. Move your seat back to see it from there.`;
+    return;
+  }
+  const distance = rowDistances(state.room)[seat];
+  const screen = screenHeight(state.room, slide.width, slide.height);
+  const shares = rows(slide, state.room)[seat].shares;
+  const needed = Math.ceil((heightForAngle(READABLE_ARCMIN, distance) / screen) * slide.height);
+  seatInput.setAttribute("aria-valuetext", `Row ${seat + 1}, ${metres(distance)} from the screen`);
+  title.textContent = `Slide ${slide.number} from row ${seat + 1}, ${metres(distance)} away`;
+  canvas.setAttribute("aria-label", `Slide ${slide.number} blurred and washed out as seen from row ${seat + 1}`);
+  caption.textContent = shares
+    ? `${percent(shares.readable)} of this slide's text is readable from here. Text needs about ${needed} pt to be read from this row.`
+    : "This slide has no text to check.";
+}
 
 async function renderViewer(): Promise<void> {
   const slide = state.slides[state.current];
@@ -176,19 +236,25 @@ async function renderViewer(): Promise<void> {
   const token = ++renderToken;
   const stage = $("stage");
   const cssWidth = stage.clientWidth;
-  const canvas = await renderPage(slide.number, cssWidth);
-  if (token !== renderToken) return;
+  const key = `${slide.number} ${cssWidth} ${window.devicePixelRatio} ${state.seat === null ? "full" : state.ambient}`;
+  if (key !== shownKey) {
+    const canvas = await renderPage(slide.number, cssWidth);
+    if (token !== renderToken) return;
+    if (state.seat !== null) {
+      const context = canvas.getContext("2d")!;
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      washOut(image.data, state.ambient);
+      context.putImageData(image, 0, 0);
+    }
+    canvas.id = "slide";
+    canvas.setAttribute("role", "img");
+    $("slide").replaceWith(canvas);
+    shownKey = key;
+  }
 
-  const seat = state.seat;
-  const title = $("view-title");
-  const caption = $("caption");
   const marks = $("marks");
   marks.replaceChildren();
-  canvas.id = "slide";
-  canvas.setAttribute("role", "img");
-
-  if (seat === null) {
-    title.textContent = `Slide ${slide.number} of ${state.slides.length}`;
+  if (state.seat === null) {
     const report = slideReport(slide, state.room, state.ambient);
     const lowContrast = new Set(report.lowContrast.map(({ run }) => run));
     for (const run of problemRuns(report)) {
@@ -202,34 +268,40 @@ async function renderViewer(): Promise<void> {
       });
       marks.append(mark);
     }
-    canvas.setAttribute("aria-label", `Slide ${slide.number}: ${slideTitle(slide)}`);
-    caption.textContent = report.tooSmall.length || report.lowContrast.length
-      ? `Outlined text needs attention for the back row of this room. Select a row in the seating chart to see it from there.`
-      : `Everything on this slide is readable from the back row. Select a row in the seating chart to see it from there.`;
-  } else {
-    const distance = rowDistances(state.room)[seat];
-    const screen = screenHeight(state.room, slide.width, slide.height);
-    const cssHeight = (cssWidth * slide.height) / slide.width;
-    const sigma = (BLUR_PER_CHARACTER * heightForAngle(READABLE_ARCMIN, distance) * cssHeight) / screen;
-    const context = canvas.getContext("2d")!;
-    const image = context.getImageData(0, 0, canvas.width, canvas.height);
-    washOut(image.data, state.ambient);
-    context.putImageData(image, 0, 0);
-    canvas.style.filter = `blur(${sigma.toFixed(2)}px)`;
-    if (seat !== shownSeat) canvas.classList.add("walk");
-    const shares = rows(slide, state.room)[seat].shares;
-    const needed = Math.ceil((heightForAngle(READABLE_ARCMIN, distance) / screen) * slide.height);
-    title.textContent = `Slide ${slide.number} from row ${seat + 1}, ${metres(distance)} away`;
-    canvas.setAttribute("aria-label", `Slide ${slide.number} blurred and washed out as seen from row ${seat + 1}`);
-    caption.textContent = shares
-      ? `${percent(shares.readable)} of this slide's text is readable from here. Text needs about ${needed} pt to be read from this row.`
-      : "This slide has no text to check.";
   }
-  $("exit-seat").hidden = seat === null;
-  $("mark-key").hidden = seat !== null;
-  stage.classList.toggle("seat", seat !== null);
-  shownSeat = seat;
-  $("slide").replaceWith(canvas);
+  showBlur();
+  syncSeat(Math.round(walker.position));
+}
+
+async function walkTo(seat: number | null, duration = 0.6): Promise<void> {
+  const id = ++walkId;
+  walkTween?.kill();
+  const target = seat === null ? 0 : seat + 1;
+  if (seat !== null) {
+    state.seat = seat;
+    await renderViewer();
+    if (id !== walkId) return;
+  }
+  const arrive = () => {
+    walker.position = target;
+    if (seat === null) state.seat = null;
+    void renderViewer();
+    announce(seat === null ? "Full slide view" : `Showing the slide from row ${seat + 1}`);
+  };
+  if (reducedMotion.matches || state.seat === null) {
+    arrive();
+    return;
+  }
+  walkTween = gsap.to(walker, {
+    position: target,
+    duration,
+    ease: "power2.inOut",
+    onUpdate: () => {
+      showBlur();
+      syncSeat(Math.round(walker.position));
+    },
+    onComplete: arrive,
+  });
 }
 
 function renderRows(reveal = false): void {
@@ -242,7 +314,7 @@ function renderRows(reveal = false): void {
   for (const row of data) {
     const button = el("button", "row");
     button.type = "button";
-    button.setAttribute("aria-pressed", String(state.seat === row.number - 1));
+    button.setAttribute("aria-pressed", String(Math.round(walker.position) === row.number));
     const bar = el("span", "bar");
     bar.style.width = `${55 + (45 * (row.number - 1)) / Math.max(1, data.length - 1)}%`;
     let summary: string;
@@ -268,18 +340,17 @@ function renderRows(reveal = false): void {
     const value = el("span", `row-value ${kind}`);
     value.append(icon(kind), summary);
     button.append(el("span", "row-label", `Row ${row.number}`), el("span", "row-distance", metres(row.distance)), bar, value);
-    button.addEventListener("click", () => selectSeat(row.number - 1));
+    button.addEventListener("click", () => void walkTo(state.seat === row.number - 1 ? null : row.number - 1));
     const item = el("li");
     item.append(button);
     list.append(item);
   }
   if (reveal && !reducedMotion.matches) {
-    waapi.animate(list.querySelectorAll(".bar"), {
-      clipPath: ["inset(0 100% 0 0)", "inset(0 0% 0 0)"],
-      duration: 650,
-      delay: stagger(28),
-      ease: "cubic-bezier(0.16, 1, 0.3, 1)",
-    });
+    gsap.fromTo(
+      list.querySelectorAll(".bar"),
+      { clipPath: "inset(0 100% 0 0)" },
+      { clipPath: "inset(0 0% 0 0)", duration: 0.65, stagger: 0.028, ease: "expo.out" },
+    );
   }
 }
 
@@ -345,6 +416,9 @@ function renderFixes(): void {
 
 function renderRoomSummary(): void {
   const r = state.room;
+  seatInput.max = String(r.rows);
+  seatInput.style.setProperty("--rows", String(r.rows + 1));
+  $("seat-back").textContent = `Row ${r.rows}, ${metres(backDistance())}`;
   $("room-summary").textContent = `A ${metres(r.screenWidth)} screen, with rows from ${metres(r.firstRow)} to ${metres(backDistance())} away.`;
 }
 
@@ -364,15 +438,14 @@ function selectSlide(index: number): void {
   announce(`Slide ${index + 1} of ${state.slides.length}`);
 }
 
-function selectSeat(index: number | null): void {
-  state.seat = state.seat === index ? null : index;
-  render();
-  announce(state.seat === null ? "Full slide view" : `Showing the slide from row ${state.seat + 1}`);
-}
 
 function setRoom(room: Room, reveal = false): void {
   state.room = room;
-  if (state.seat !== null && state.seat >= room.rows) state.seat = null;
+  if (state.seat !== null && state.seat >= room.rows) {
+    walkTween?.kill();
+    state.seat = null;
+    walker.position = 0;
+  }
   render(reveal);
 }
 
@@ -426,7 +499,12 @@ $<HTMLInputElement>("file").addEventListener("change", async (event) => {
   if (file) await loadDeck(await file.arrayBuffer(), file.name);
 });
 
-$("exit-seat").addEventListener("click", () => selectSeat(null));
+$("exit-seat").addEventListener("click", () => void walkTo(null));
+
+seatInput.addEventListener("input", () => {
+  const position = seatInput.valueAsNumber;
+  void walkTo(position === 0 ? null : position - 1, 0.35);
+});
 
 window.addEventListener("dragover", (event) => {
   event.preventDefault();
@@ -446,7 +524,7 @@ document.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
   if (event.key === "ArrowRight") selectSlide(state.current + 1);
   else if (event.key === "ArrowLeft") selectSlide(state.current - 1);
-  else if (event.key === "Escape" && state.seat !== null) selectSeat(null);
+  else if (event.key === "Escape" && state.seat !== null) void walkTo(null);
 });
 
 let resizeTimer = 0;
@@ -455,4 +533,6 @@ new ResizeObserver(() => {
   resizeTimer = window.setTimeout(() => void renderViewer(), 150);
 }).observe($("stage"));
 
-void loadSample("lecture.pdf");
+void loadSample("lecture.pdf").then(() => {
+  if (!reducedMotion.matches && state.seat === null) gsap.delayedCall(0.6, () => void walkTo(state.room.rows - 1, 2.4));
+});
