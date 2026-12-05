@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import { type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
@@ -45,7 +47,7 @@ self.addEventListener("fetch", (event) => {
 
 export default defineConfig({
   base: process.env.BASE_PATH ?? "/back-row/",
-  plugins: [offline()],
+  plugins: [react(), tailwindcss(), offline()],
   test: {
     testTimeout: 60000,
   },

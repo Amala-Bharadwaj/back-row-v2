@@ -12,13 +12,23 @@
   },
   "dependencies": {
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
+    "@fontsource-variable/big-shoulders-display": "^5.3.0",
     "@fontsource-variable/lexend": "^5.3.0",
+    "@number-flow/react": "^0.6.2",
     "gsap": "^3.15.1",
-    "pdfjs-dist": "^6.5.438"
+    "motion": "^15.0.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
